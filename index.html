@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gale–Shapley 穩定配對（延遲接受）</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;background:#f6f4ef;color:#23201a;line-height:1.55}
+header{background:linear-gradient(135deg,#7a3b2e,#b5654a);color:#fff;padding:22px 16px}
+header h1{margin:0 0 6px;font-size:1.45rem}
+header p{margin:0;opacity:.94;font-size:.92rem;max-width:780px}
+main{max-width:940px;margin:0 auto;padding:14px 12px 30px}
+.card{background:#fff;border:1px solid #e7ddcf;border-radius:12px;padding:16px;margin:14px 0;box-shadow:0 1px 4px rgba(90,50,30,.07)}
+.card h2{margin:0 0 10px;font-size:1.08rem;color:#7a3b2e}
+button{background:#7a3b2e;color:#fff;border:0;border-radius:8px;padding:8px 14px;font-size:.92rem;cursor:pointer}
+button:hover{background:#5f2c21}
+button.secondary{background:#f0e6da;color:#7a3b2e}
+button.secondary:hover{background:#e4d5c2}
+button:disabled{opacity:.45;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+select,input[type=number]{padding:6px 8px;border:1px solid #cdbfa9;border-radius:7px;font-size:.92rem;background:#fff}
+.note{font-size:.86rem;color:#6d6252}
+.tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%;font-size:.9rem;min-width:360px}
+th,td{border-bottom:1px solid #eee3d2;padding:6px 8px;text-align:left;white-space:nowrap}
+th{background:#f7efe3;color:#7a3b2e}
+.ok{color:#137a3f;font-weight:600}.bad{color:#b3261e;font-weight:600}
+.prefgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:680px){.prefgrid{grid-template-columns:1fr}}
+.prefrow{display:flex;align-items:center;gap:6px;margin:6px 0;flex-wrap:wrap}
+.prefrow .who{font-weight:700;min-width:74px}
+.chip{display:inline-flex;align-items:center;gap:2px;background:#f7efe3;border:1px solid #e0cfb4;border-radius:999px;padding:2px 4px 2px 10px;font-size:.88rem}
+.chip button{background:transparent;color:#7a3b2e;padding:0 4px;font-size:.95rem;line-height:1}
+.chip button:hover{background:transparent;color:#b3261e}
+.arrow{color:#b09a7d}
+.stage{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:start;margin:10px 0}
+.person{border:1px solid #e7ddcf;border-radius:10px;padding:8px 10px;margin:6px 0;background:#fffdf9;font-size:.92rem}
+.person .st{font-size:.82rem;color:#6d6252}
+.person.matched{border-color:#7fb069;background:#f2f8ec}
+.person.active{border-color:#e07a3f;background:#fdf1e7;box-shadow:0 0 0 2px #f3c9a6}
+.person.rejected{border-color:#d66;background:#fdf0f0}
+#stepLog{background:#2b2118;color:#f3e7d7;border-radius:10px;padding:12px 14px;font-size:.9rem;min-height:56px;white-space:pre-wrap}
+progress{width:100%;height:10px}
+footer{max-width:940px;margin:0 auto;padding:0 16px 34px;font-size:.82rem;color:#7c7263}
+@media(max-width:560px){header h1{font-size:1.2rem}.card{padding:12px}}
+</style>
+</head>
+<body>
+<header>
+<h1>💍 Gale–Shapley 穩定配對</h1>
+<p>兩邊的人各有偏好排序，如何配對才不會有人想「私奔」——即不存在一對男女彼此都更喜歡對方勝過現任伴侶（阻礙配對 blocking pair）？1962 年 Gale 與 Shapley 的「延遲接受」演算法保證找得到穩定配對，也是住院醫師配對、學校分發等制度的基礎（2012 年諾貝爾經濟學獎）。</p>
+</header>
+<main>
+
+<section class="card">
+<h2>1️⃣ 偏好設定</h2>
+<div class="row">
+<label>人數（每邊）
+<select id="nSelect"><option>3</option><option>4</option><option selected>5</option><option>6</option><option>7</option></select></label>
+<button id="randomBtn">🎲 隨機市場</button>
+<label>種子 <input type="number" id="seedInput" value="42" style="width:80px"></label>
+<button id="classicBtn" class="secondary">📖 經典範例（3×3）</button>
+</div>
+<p class="note">用晶片上的 ◀ ▶ 調整排序（左邊＝最喜歡）。提議方（左）主動求婚，接收方（右）暫時保留目前最好的求婚者、拒絕其餘人——「延遲接受」。</p>
+<div class="prefgrid">
+<div><h3>🙋 提議方偏好</h3><div id="propPrefs"></div></div>
+<div><h3>💁 接收方偏好</h3><div id="recvPrefs"></div></div>
+</div>
+</section>
+
+<section class="card">
+<h2>2️⃣ 逐步動畫：延遲接受過程</h2>
+<div class="row">
+<button id="resetBtn" class="secondary">⏮ 重置</button>
+<button id="prevBtn" class="secondary">◀ 上一步</button>
+<button id="nextBtn">下一步 ▶</button>
+<button id="playBtn" class="secondary">▶ 自動播放</button>
+<span id="stepInfo" class="note"></span>
+</div>
+<progress id="stepProgress" value="0" max="1"></progress>
+<div class="stage">
+<div id="propStage"></div>
+<div style="align-self:center;font-size:1.4rem;color:#b09a7d">⇄</div>
+<div id="recvStage"></div>
+</div>
+<div id="stepLog">按「下一步」開始：所有提議方依序向自己名單上尚未求婚過的最高順位對象求婚。</div>
+</section>
+
+<section class="card">
+<h2>3️⃣ 誰提議，誰佔便宜？</h2>
+<p class="note">延遲接受的結果是「提議方最佳」的穩定配對：每個提議方都得到他在任何穩定配對中能得到的最好對象；接收方則得到最差的穩定對象。換邊提議，優勢就換邊——這是機制設計的關鍵洞見。</p>
+<div class="tablewrap"><table id="compareTable"></table></div>
+<p id="compareSummary"></p>
+</section>
+
+<section class="card">
+<h2>4️⃣ 穩定性檢查器</h2>
+<p class="note">自己指定一組配對（或隨機打亂），檢查是否存在阻礙配對——一對彼此都更喜歡對方、勝過各自現任伴侶的人。只要有一對，配對就不穩定。</p>
+<div class="row" id="manualRow"></div>
+<div class="row">
+<button id="checkBtn">🔍 檢查穩定性</button>
+<button id="shuffleBtn" class="secondary">🔀 隨機配對</button>
+<button id="useGsBtn" class="secondary">↩ 填入演算法結果</button>
+</div>
+<div id="checkResult"></div>
+</section>
+
+<section class="card">
+<h2>📚 原理與假設（誠實標示）</h2>
+<ul>
+<li><b>嚴格偏好</b>：假設每個人對對方有完整且無並列的排序；現實中常有並列與「寧可單身」的選項（本頁未實作不完整名單）。</li>
+<li><b>一對一配對</b>：本頁是婚姻市場模型；學校分發、住院醫師配對是多對一版本（接收方有容量），原理相同但細節不同。</li>
+<li><b>策略性</b>：提議方說真話是最佳策略（無法靠謊報偏好得到更好的穩定對象）；接收方則可能靠謊報獲利——本頁未做策略模擬。</li>
+<li><b>穩定 ≠ 最幸福</b>：穩定配對可能有很多個，演算法只保證提議方最佳的那個；總幸福感最高的配對未必穩定。</li>
+</ul>
+</section>
+</main>
+<footer>
+<p><b>免責聲明</b>：本網站為非營利教育用途，僅供學習演算法與市場設計概念，不構成婚配、招生或就業媒合建議。</p>
+</footer>
+
+<script>
+"use strict";
+/* propPrefs[p] = array of receiver indices, most preferred first.
+   recvPrefs[r] = array of proposer indices, most preferred first.
+   Returns {matching: prop->recv, steps:[...]}. Each step:
+   {type:'propose'|'accept'|'reject'|'displace'|'done', proposer, receiver, displaced?, matchingAfter: prop->recv or -1} */
+function galeShapley(propPrefs,recvPrefs){
+  var n=propPrefs.length;
+  var recvRank=recvPrefs.map(function(list){
+    var rank=new Array(n);list.forEach(function(p,idx){rank[p]=idx;});return rank;
+  });
+  var nextChoice=new Array(n).fill(0);       // next receiver index to propose to
+  var propMatch=new Array(n).fill(-1);       // prop -> recv or -1
+  var recvMatch=new Array(n).fill(-1);       // recv -> prop or -1
+  var steps=[];
+  function snapshot(){return propMatch.slice();}
+  var guard=0;
+  while(true){
+    var p=-1;
+    for(var i=0;i<n;i++){if(propMatch[i]===-1&&nextChoice[i]<n){p=i;break;}}
+    if(p===-1)break;
+    if(++guard>n*n+5)break; // safety; GS needs at most n^2 proposals
+    var r=propPrefs[p][nextChoice[p]++];
+    steps.push({type:"propose",proposer:p,receiver:r,matchingAfter:snapshot()});
+    if(recvMatch[r]===-1){
+      propMatch[p]=r;recvMatch[r]=p;
+      steps.push({type:"accept",proposer:p,receiver:r,matchingAfter:snapshot()});
+    }else if(recvRank[r][p]<recvRank[r][recvMatch[r]]){
+      var displaced=recvMatch[r];
+      propMatch[displaced]=-1;propMatch[p]=r;recvMatch[r]=p;
+      steps.push({type:"displace",proposer:p,receiver:r,displaced:displaced,matchingAfter:snapshot()});
+    }else{
+      steps.push({type:"reject",proposer:p,receiver:r,matchingAfter:snapshot()});
+    }
+  }
+  steps.push({type:"done",matchingAfter:snapshot()});
+  return {matching:propMatch.slice(),steps:steps};
+}
+/* matching: prop->recv. Returns list of [p,r] blocking pairs. */
+function findBlockingPairs(propPrefs,recvPrefs,matching){
+  var n=propPrefs.length;
+  var propRank=propPrefs.map(function(list){var a=new Array(n);list.forEach(function(r,i){a[r]=i;});return a;});
+  var recvRank=recvPrefs.map(function(list){var a=new Array(n);list.forEach(function(p,i){a[p]=i;});return a;});
+  var recvPartner=new Array(n).fill(-1);
+  matching.forEach(function(r,p){if(r>=0)recvPartner[r]=p;});
+  var pairs=[];
+  for(var p=0;p<n;p++)for(var r=0;r<n;r++){
+    if(matching[p]===r)continue;
+    var propPrefers=matching[p]===-1||propRank[p][r]<propRank[p][matching[p]];
+    var recvPrefers=recvPartner[r]===-1||recvRank[r][p]<recvRank[r][recvPartner[r]];
+    if(propPrefers&&recvPrefers)pairs.push([p,r]);
+  }
+  return pairs;
+}
+function mulberry32(seed){
+  var a=seed>>>0;
+  return function(){
+    a|=0;a=a+0x6D2B79F5|0;
+    var t=Math.imul(a^a>>>15,1|a);
+    t=t+Math.imul(t^t>>>7,61|t)^t;
+    return((t^t>>>14)>>>0)/4294967296;
+  };
+}
+function randomPrefs(n,seed){
+  var rand=mulberry32(seed);
+  function shuffled(){
+    var a=[];for(var i=0;i<n;i++)a.push(i);
+    for(var i=n-1;i>0;i--){var j=Math.floor(rand()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}
+    return a;
+  }
+  var prop=[],recv=[];
+  for(var i=0;i<n;i++)prop.push(shuffled());
+  for(var j=0;j<n;j++)recv.push(shuffled());
+  return {propPrefs:prop,recvPrefs:recv};
+}
+/* Compare proposer-optimal vs receiver-optimal (swap roles). */
+function compareOutcomes(propPrefs,recvPrefs){
+  var n=propPrefs.length;
+  var propOpt=galeShapley(propPrefs,recvPrefs).matching;          // prop -> recv
+  var recvOptSwapped=galeShapley(recvPrefs,propPrefs).matching;   // recv -> prop
+  var recvOpt=new Array(n);
+  recvOptSwapped.forEach(function(p,r){recvOpt[p]=r;});
+  function ranks(matching){
+    var propRankSum=0,recvRankSum=0;
+    var recvPartner=new Array(n);matching.forEach(function(r,p){recvPartner[r]=p;});
+    for(var p=0;p<n;p++)propRankSum+=propPrefs[p].indexOf(matching[p])+1;
+    for(var r=0;r<n;r++)recvRankSum+=recvPrefs[r].indexOf(recvPartner[r])+1;
+    return {propRankSum:propRankSum,recvRankSum:recvRankSum};
+  }
+  return {propOptimal:propOpt,recvOptimal:recvOpt,
+          propOptimalRanks:ranks(propOpt),recvOptimalRanks:ranks(recvOpt)};
+}
+
+/* ---- UI ---- */
+var PROP_NAMES=["阿哲","小宇","大文","阿凱","小豪","阿翔","大偉"];
+var RECV_NAMES=["小玲","小芬","小慧","小婷","小琪","小雯","小蓁"];
+var state={n:5,propPrefs:[],recvPrefs:[],steps:[],stepIdx:-1,manual:[],playing:false,timer:null};
+function $(id){return document.getElementById(id);}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+
+function setPrefs(propPrefs,recvPrefs){
+  state.n=propPrefs.length;
+  state.propPrefs=propPrefs.map(function(a){return a.slice();});
+  state.recvPrefs=recvPrefs.map(function(a){return a.slice();});
+  $("nSelect").value=String(state.n);
+  recompute();
+  state.manual=galeShapley(state.propPrefs,state.recvPrefs).matching.slice();
+  renderPrefs();renderManual();renderCompare();resetSteps();
+  $("checkResult").innerHTML="";
+}
+function recompute(){
+  var res=galeShapley(state.propPrefs,state.recvPrefs);
+  state.steps=res.steps;state.matching=res.matching;
+}
+function renderPrefSide(containerId,prefs,names,otherNames,side){
+  var box=$(containerId);box.innerHTML="";
+  prefs.forEach(function(list,i){
+    var row=document.createElement("div");row.className="prefrow";
+    var who=document.createElement("span");who.className="who";who.textContent=names[i];row.appendChild(who);
+    list.forEach(function(other,pos){
+      if(pos>0){var ar=document.createElement("span");ar.className="arrow";ar.textContent="›";row.appendChild(ar);}
+      var chip=document.createElement("span");chip.className="chip";
+      var label=document.createElement("span");label.textContent=(pos+1)+". "+otherNames[other];
+      chip.appendChild(label);
+      var left=document.createElement("button");left.textContent="◀";left.title="往前移（更喜歡）";
+      left.disabled=pos===0;
+      left.addEventListener("click",function(){swapPref(side,i,pos,pos-1);});
+      var right=document.createElement("button");right.textContent="▶";right.title="往後移";
+      right.disabled=pos===list.length-1;
+      right.addEventListener("click",function(){swapPref(side,i,pos,pos+1);});
+      chip.appendChild(left);chip.appendChild(right);
+      row.appendChild(chip);
+    });
+    box.appendChild(row);
+  });
+}
+function renderPrefs(){
+  renderPrefSide("propPrefs",state.propPrefs,PROP_NAMES,RECV_NAMES,"prop");
+  renderPrefSide("recvPrefs",state.recvPrefs,RECV_NAMES,PROP_NAMES,"recv");
+}
+function swapPref(side,i,a,b){
+  var list=(side==="prop"?state.propPrefs:state.recvPrefs)[i];
+  var t=list[a];list[a]=list[b];list[b]=t;
+  recompute();renderPrefs();renderCompare();resetSteps();
+}
+function currentMatching(){
+  if(state.stepIdx<0)return new Array(state.n).fill(-1);
+  return state.steps[state.stepIdx].matchingAfter;
+}
+function renderStage(){
+  var matching=currentMatching();
+  var step=state.stepIdx>=0?state.steps[state.stepIdx]:null;
+  var recvPartner=new Array(state.n).fill(-1);
+  matching.forEach(function(r,p){if(r>=0)recvPartner[r]=p;});
+  var ph="",rh="";
+  for(var p=0;p<state.n;p++){
+    var cls="person"+(matching[p]>=0?" matched":"");
+    if(step&&(step.proposer===p||step.displaced===p))cls+=" active";
+    ph+="<div class=\""+cls+"\"><b>"+PROP_NAMES[p]+"</b><div class=\"st\">"+
+      (matching[p]>=0?"暫定配對："+RECV_NAMES[matching[p]]:"尚未配對")+"</div></div>";
+  }
+  for(var r=0;r<state.n;r++){
+    var cls2="person"+(recvPartner[r]>=0?" matched":"");
+    if(step&&step.receiver===r)cls2+=" active";
+    rh+="<div class=\""+cls2+"\"><b>"+RECV_NAMES[r]+"</b><div class=\"st\">"+
+      (recvPartner[r]>=0?"暫時保留："+PROP_NAMES[recvPartner[r]]:"尚未收到求婚／空缺")+"</div></div>";
+  }
+  $("propStage").innerHTML=ph;$("recvStage").innerHTML=rh;
+  $("stepInfo").textContent="步驟 "+(state.stepIdx+1)+" / "+state.steps.length;
+  var prog=$("stepProgress");prog.max=state.steps.length;prog.value=state.stepIdx+1;
+  $("prevBtn").disabled=state.stepIdx<0;
+  $("nextBtn").disabled=state.stepIdx>=state.steps.length-1;
+  if(step)$("stepLog").textContent=describeStep(step);
+}
+function describeStep(step){
+  var P=PROP_NAMES,R=RECV_NAMES;
+  switch(step.type){
+    case "propose":return "💌 "+P[step.proposer]+" 向 "+R[step.receiver]+" 求婚（他名單上尚未求婚過的最高順位）。";
+    case "accept":return "✅ "+R[step.receiver]+" 目前沒有伴侶，暫時接受 "+P[step.proposer]+"（之後若有更喜歡的求婚者，仍可換人——這就是「延遲」接受）。";
+    case "reject":return "❌ "+R[step.receiver]+" 已有更喜歡的暫定伴侶，拒絕 "+P[step.proposer]+"。"+P[step.proposer]+" 將改向名單下一位求婚。";
+    case "displace":return "🔄 "+R[step.receiver]+" 更喜歡 "+P[step.proposer]+"，甩掉原暫定伴侶 "+P[step.displaced]+"。"+P[step.displaced]+" 恢復單身，將向名單下一位求婚。";
+    case "done":
+      var pairs=step.matchingAfter.map(function(r,p){return P[p]+"♥"+R[r];}).join("、");
+      return "🎉 所有人都配對完成："+pairs+"。此配對保證穩定（無阻礙配對），且是提議方最佳的穩定配對。";
+    default:return "";
+  }
+}
+function resetSteps(){
+  stopPlay();state.stepIdx=-1;
+  $("stepLog").textContent="按「下一步」開始：所有提議方依序向自己名單上尚未求婚過的最高順位對象求婚。";
+  renderStage();
+}
+function stopPlay(){
+  state.playing=false;
+  if(state.timer){clearInterval(state.timer);state.timer=null;}
+  $("playBtn").textContent="▶ 自動播放";
+}
+function renderCompare(){
+  var cmp=compareOutcomes(state.propPrefs,state.recvPrefs);
+  var html="<tr><th>提議方</th><th>提議方提議時配到（其排名）</th><th>接收方提議時配到（其排名）</th></tr>";
+  for(var p=0;p<state.n;p++){
+    var a=cmp.propOptimal[p],b=cmp.recvOptimal[p];
+    html+="<tr><td>"+PROP_NAMES[p]+"</td><td>"+RECV_NAMES[a]+"（第 "+(state.propPrefs[p].indexOf(a)+1)+" 志願）</td>"+
+      "<td>"+RECV_NAMES[b]+"（第 "+(state.propPrefs[p].indexOf(b)+1)+" 志願）</td></tr>";
+  }
+  $("compareTable").innerHTML=html;
+  var same=cmp.propOptimal.every(function(r,p){return r===cmp.recvOptimal[p];});
+  $("compareSummary").innerHTML=
+    "提議方提議：提議方志願序總和 <b>"+cmp.propOptimalRanks.propRankSum+"</b>（越小越好），接收方總和 <b>"+cmp.propOptimalRanks.recvRankSum+"</b>。<br>"+
+    "接收方提議：提議方志願序總和 <b>"+cmp.recvOptimalRanks.propRankSum+"</b>，接收方總和 <b>"+cmp.recvOptimalRanks.recvRankSum+"</b>。"+
+    (same?"<br>本例兩種提議方式結果相同，表示穩定配對是唯一的。":
+          "<br>兩種結果不同——先提議的一邊系統性地佔便宜，所以「由誰提議」是制度設計的重大決定。");
+}
+function renderManual(){
+  var row=$("manualRow");row.innerHTML="";
+  for(var p=0;p<state.n;p++){
+    (function(p){
+      var lab=document.createElement("label");
+      lab.textContent=PROP_NAMES[p]+" 配 ";
+      var sel=document.createElement("select");
+      sel.setAttribute("data-manual",p);
+      for(var r=0;r<state.n;r++){
+        var o=document.createElement("option");o.value=r;o.textContent=RECV_NAMES[r];sel.appendChild(o);
+      }
+      sel.value=String(state.manual[p]);
+      sel.addEventListener("change",function(){state.manual[p]=+sel.value;});
+      lab.appendChild(sel);row.appendChild(lab);
+    })(p);
+  }
+}
+function checkManual(){
+  var seen={},dup=false;
+  state.manual.forEach(function(r){if(seen[r])dup=true;seen[r]=true;});
+  if(dup){
+    $("checkResult").innerHTML="<p class=\"bad\">⚠️ 這不是合法配對：有人被配了兩次。請讓每位接收方恰好出現一次。</p>";
+    return {valid:false,blockingPairs:[]};
+  }
+  var pairs=findBlockingPairs(state.propPrefs,state.recvPrefs,state.manual);
+  if(pairs.length===0){
+    $("checkResult").innerHTML="<p class=\"ok\">✅ 穩定！不存在阻礙配對，沒有任何一對人想拋棄現任伴侶私奔。</p>";
+  }else{
+    var desc=pairs.map(function(pr){
+      var p=pr[0],r=pr[1];
+      return "<b>"+PROP_NAMES[p]+" 與 "+RECV_NAMES[r]+"</b>："+PROP_NAMES[p]+" 更喜歡 "+RECV_NAMES[r]+
+        " 勝過現任 "+RECV_NAMES[state.manual[p]]+"，而 "+RECV_NAMES[r]+" 也更喜歡 "+PROP_NAMES[p]+
+        " 勝過現任 "+PROP_NAMES[state.manual.indexOf(r)]+"。";
+    }).join("<br>");
+    $("checkResult").innerHTML="<p class=\"bad\">❌ 不穩定！共 "+pairs.length+" 對阻礙配對：</p><p>"+desc+"</p>";
+  }
+  return {valid:true,blockingPairs:pairs};
+}
+
+$("nSelect").addEventListener("change",function(){
+  var n=+this.value;
+  var seed=parseInt($("seedInput").value,10)||42;
+  var rp=randomPrefs(n,seed);
+  setPrefs(rp.propPrefs,rp.recvPrefs);
+});
+$("randomBtn").addEventListener("click",function(){
+  var seed=parseInt($("seedInput").value,10);
+  if(isNaN(seed))seed=Math.floor(Math.random()*100000);
+  var rp=randomPrefs(state.n,seed);
+  setPrefs(rp.propPrefs,rp.recvPrefs);
+});
+$("classicBtn").addEventListener("click",function(){
+  setPrefs([[0,1,2],[0,2,1],[1,0,2]],[[1,0,2],[0,2,1],[0,1,2]]);
+});
+$("nextBtn").addEventListener("click",function(){
+  if(state.stepIdx<state.steps.length-1){state.stepIdx++;renderStage();}
+});
+$("prevBtn").addEventListener("click",function(){
+  if(state.stepIdx>=-1&&state.stepIdx> -1){state.stepIdx--;renderStage();
+    if(state.stepIdx<0)$("stepLog").textContent="按「下一步」開始。";}
+});
+$("resetBtn").addEventListener("click",resetSteps);
+$("playBtn").addEventListener("click",function(){
+  if(state.playing){stopPlay();return;}
+  if(state.stepIdx>=state.steps.length-1)state.stepIdx=-1;
+  state.playing=true;$("playBtn").textContent="⏸ 暫停";
+  state.timer=setInterval(function(){
+    if(state.stepIdx<state.steps.length-1){state.stepIdx++;renderStage();}
+    else stopPlay();
+  },1100);
+});
+$("checkBtn").addEventListener("click",checkManual);
+$("shuffleBtn").addEventListener("click",function(){
+  var a=[];for(var i=0;i<state.n;i++)a.push(i);
+  for(var i=state.n-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}
+  state.manual=a;renderManual();checkManual();
+});
+$("useGsBtn").addEventListener("click",function(){
+  state.manual=state.matching.slice();renderManual();checkManual();
+});
+
+/* init: seeded random 5x5 so first view is reproducible */
+var init=randomPrefs(5,42);
+setPrefs(init.propPrefs,init.recvPrefs);
+
+window.__app={
+  galeShapley:galeShapley,findBlockingPairs:findBlockingPairs,
+  randomPrefs:randomPrefs,compareOutcomes:compareOutcomes,
+  setPrefs:setPrefs,checkManual:checkManual,state:state
+};
+</script>
+</body>
+</html>
